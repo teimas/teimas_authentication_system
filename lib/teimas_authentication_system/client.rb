@@ -180,6 +180,38 @@ module TeimasAuthenticationSystem
       end
     end
 
+    # Pide a Keycloak que envíe al usuario el correo con el enlace para crear una contraseña nueva. Pensado para el
+    # "he olvidado mi contraseña" de la aplicación: un solo correo, enviado por Keycloak, y la contraseña no pasa por
+    # la aplicación. No desbloquea: usar unlock_user! antes si procede.
+    #
+    # @param [String] user_id Id del usuario en Keycloak (uuid)
+    # @param [String] redirect_uri URI de redirección válida del cliente a la que vuelve el usuario al terminar
+    def send_update_password_email!(user_id, redirect_uri = nil)
+      raise(TeimasAuthenticationSystemError, "Es necesario indicar el usuario") if user_id.blank?
+
+      TeimasAuthenticationSystem::Keycloak::ManagementSystem.send_update_password_email!(
+        @configuration,
+        @auth_server_url,
+        @realm,
+        @client_id,
+        @client_secret,
+        user_id,
+        redirect_uri
+      )
+      true
+    rescue Exception => e
+      raise e if e.is_a?(TeimasAuthenticationSystemError)
+
+      Rails.logger.error("TeimasAuthenticationSystem::Client Error al pedir el correo de cambio de contraseña de #{user_id}. exception:#{e.class} (#{e.message}) #{e.backtrace.join("\n")}")
+      case e
+      when RestClient::ExceptionWithResponse
+        # 400 si el realm no tiene SMTP configurado o el usuario está deshabilitado
+        raise(KeycloakApiError.new("Error al pedir el correo de cambio de contraseña en TeimasID", e.http_code, e.response.try(:body)))
+      else
+        raise(TeimasAuthenticationSystemError, "Error al pedir el correo de cambio de contraseña en TeimasID")
+      end
+    end
+
     # Loggea al usuario en keycloak y guarda en el cliente
     # @return [TeimasAuthenticationSystem::SessionInfo | nil] Devuelve la información del usuario o nil si no se ha podido realizar el login
     def login!(redirect_uri, session_code)
