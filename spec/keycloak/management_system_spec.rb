@@ -388,6 +388,22 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
     end
   end
 
+  describe ".send_update_password_email!" do
+    it "asks Keycloak to email the UPDATE_PASSWORD action, returning to the client" do
+      allow(described_class::ClientService).to receive(:execute).and_yield(service)
+
+      expect(RestClient).to receive(:put).with(
+        "#{auth_server_url}/admin/realms/#{realm}/users/user-id/execute-actions-email?client_id=client-id&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb",
+        '["UPDATE_PASSWORD"]',
+        hash_including('Authorization' => "Bearer token")
+      ).and_return(true)
+
+      described_class.send_update_password_email!(
+        configuration, auth_server_url, realm, client_id, client_secret, "user-id", "https://app.example.com/cb"
+      )
+    end
+  end
+
   describe ".unlock_user!" do
     let(:user_id) { "user-id" }
 

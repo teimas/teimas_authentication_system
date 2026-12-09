@@ -145,6 +145,22 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     end
   end
 
+  # Pide a Keycloak que envíe al usuario su correo con el enlace para crear una contraseña nueva (required action
+  # UPDATE_PASSWORD). La contraseña la elige el usuario en Keycloak; la aplicación nunca la ve. Necesita SMTP en el realm.
+  # redirect_uri debe ser una URI de redirección válida del cliente: es a donde vuelve el usuario al terminar.
+  def self.send_update_password_email!(configuration, auth_server_url, realm, client_id, client_secret, user_id, redirect_uri = nil)
+    ClientService.execute(configuration, client_id, client_secret) do |service|
+      headers = KEYCLOAK_JSON_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
+      params = { client_id: client_id, redirect_uri: redirect_uri }.compact
+      url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) +
+            "users/#{user_id}/execute-actions-email?#{URI.encode_www_form(params)}"
+      RestClient.put(url, JSON.generate(["UPDATE_PASSWORD"]), headers) do |response, request, result|
+        response.return!
+        true
+      end
+    end
+  end
+
   private
 
   # Un bloqueo del brute force protector deja el atributo disabledReason = permanentLockout. Keycloak devuelve los
