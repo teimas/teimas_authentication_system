@@ -388,6 +388,20 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
     end
   end
 
+  describe ".set_password!" do
+    it "stores the password as permanent" do
+      allow(described_class::ClientService).to receive(:execute).and_yield(service)
+
+      expect(described_class).to receive(:reset_password!).with(
+        auth_server_url, realm, service, "user-id", { type: "password", temporary: false, value: "Secreta.1" }
+      ).and_return(true)
+
+      expect(
+        described_class.set_password!(configuration, auth_server_url, realm, client_id, client_secret, "user-id", "Secreta.1")
+      ).to eq(true)
+    end
+  end
+
   describe ".unlock_user!" do
     let(:user_id) { "user-id" }
 

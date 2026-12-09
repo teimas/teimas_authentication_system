@@ -180,6 +180,36 @@ module TeimasAuthenticationSystem
       end
     end
 
+    # Fija al usuario una contraseña definitiva, elegida por él. No desbloquea: usar unlock_user! antes si procede.
+    #
+    # @param [String] user_id Id del usuario en Keycloak (uuid)
+    # @param [String] password Contraseña nueva; debe cumplir la política de contraseñas del realm
+    def set_password!(user_id, password)
+      raise(TeimasAuthenticationSystemError, "Es necesario indicar usuario y contraseña") if user_id.blank? || password.blank?
+
+      TeimasAuthenticationSystem::Keycloak::ManagementSystem.set_password!(
+        @configuration,
+        @auth_server_url,
+        @realm,
+        @client_id,
+        @client_secret,
+        user_id,
+        password
+      )
+      true
+    rescue Exception => e
+      raise e if e.is_a?(TeimasAuthenticationSystemError)
+
+      Rails.logger.error("TeimasAuthenticationSystem::Client Error al fijar la contraseña de #{user_id}. exception:#{e.class} (#{e.message}) #{e.backtrace.join("\n")}")
+      case e
+      when RestClient::ExceptionWithResponse
+        # 400 con errorMessage cuando la contraseña no cumple la política del realm
+        raise(KeycloakApiError.new("Error al fijar la contraseña en TeimasID", e.http_code, e.response.try(:body)))
+      else
+        raise(TeimasAuthenticationSystemError, "Error al fijar la contraseña en TeimasID")
+      end
+    end
+
     # Loggea al usuario en keycloak y guarda en el cliente
     # @return [TeimasAuthenticationSystem::SessionInfo | nil] Devuelve la información del usuario o nil si no se ha podido realizar el login
     def login!(redirect_uri, session_code)

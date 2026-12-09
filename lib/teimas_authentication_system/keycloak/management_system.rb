@@ -274,6 +274,14 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     end
   end
 
+  # Fija una contraseña definitiva (no temporal) al usuario. Pensado para "he olvidado mi contraseña": el usuario
+  # elige la contraseña en la aplicación y aquí se guarda tal cual, sin que Keycloak le obligue a cambiarla al entrar.
+  def self.set_password!(configuration, auth_server_url, realm, client_id, client_secret, user_id, password)
+    ClientService.execute(configuration, client_id, client_secret) do |service|
+      reset_password!(auth_server_url, realm, service, user_id, { type: "password", temporary: false, value: password })
+    end
+  end
+
   def self.reset_password!(auth_server_url, realm, service, user_id, credential_data)
     headers = KEYCLOAK_JSON_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
     url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) + "users/#{user_id}/reset-password/"
