@@ -350,6 +350,56 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
     end
   end
 
+  describe ".update_user_email!" do
+    let(:user_id) { "user-id" }
+
+    before do
+      allow(described_class::ClientService).to receive(:execute).and_yield(service)
+    end
+
+    def update_email
+      described_class.update_user_email!(
+        configuration, auth_server_url, realm, client_id, client_secret, user_id, "new@example.com"
+      )
+    end
+
+    it "changes the email and the username when the username was the old email" do
+      allow(described_class).to receive(:find_user_by_id).with(auth_server_url, realm, service, user_id).and_return(
+        { "id" => user_id, "username" => "Old@example.com", "email" => "old@example.com", "enabled" => true }
+      )
+
+      expect(described_class).to receive(:update_user!).with(
+        auth_server_url, realm, service, user_id,
+        { "id" => user_id, "username" => "new@example.com", "email" => "new@example.com", "enabled" => true }
+      ).and_return(:updated)
+      expect(described_class).not_to receive(:find_users)
+      expect(described_class).not_to receive(:create_user!)
+
+      expect(update_email).to eq(:updated)
+    end
+
+    it "keeps a username that was not the email" do
+      allow(described_class).to receive(:find_user_by_id).and_return(
+        { "id" => user_id, "username" => "ada", "email" => "old@example.com" }
+      )
+
+      expect(described_class).to receive(:update_user!).with(
+        auth_server_url, realm, service, user_id,
+        { "id" => user_id, "username" => "ada", "email" => "new@example.com" }
+      )
+
+      update_email
+    end
+
+    it "raises without touching anything when the user does not exist" do
+      allow(described_class).to receive(:find_user_by_id).and_return(nil)
+
+      expect(described_class).not_to receive(:update_user!)
+
+      expect { update_email }.to raise_error(TeimasAuthenticationSystem::TeimasAuthenticationSystemError)
+    end
+  end
+
   describe ".update_user_attributes!" do
     let(:user_id) { "user-id" }
 

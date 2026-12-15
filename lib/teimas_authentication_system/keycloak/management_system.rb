@@ -145,6 +145,23 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     end
   end
 
+  # Cambia el email del usuario de Keycloak con ese id. No busca por username ni por email ni crea usuarios: si el id no
+  # existe, falla sin tocar nada. Si el username era el email anterior, lo cambia también para que no quede el antiguo
+  # como forma de entrar (en los realms con "email como username" Keycloak ya lo hace solo).
+  # Keycloak responde 409 si el email nuevo ya lo tiene otro usuario.
+  #
+  # @return [Hash] El usuario de Keycloak tal como se ha guardado
+  def self.update_user_email!(configuration, auth_server_url, realm, client_id, client_secret, user_id, email)
+    ClientService.execute(configuration, client_id, client_secret) do |service|
+      user = find_user_by_id(auth_server_url, realm, service, user_id)
+      raise(TeimasAuthenticationSystem::TeimasAuthenticationSystemError, "No existe el usuario #{user_id} en TeimasID") if user.blank?
+
+      user["username"] = email if user["username"].to_s.casecmp?(user["email"].to_s)
+      user["email"] = email
+      update_user!(auth_server_url, realm, service, user_id, user)
+    end
+  end
+
   # Pide a Keycloak que envíe al usuario su correo con el enlace para crear una contraseña nueva (required action
   # UPDATE_PASSWORD). La contraseña la elige el usuario en Keycloak; la aplicación nunca la ve. Necesita SMTP en el realm.
   # redirect_uri debe ser una URI de redirección válida del cliente: es a donde vuelve el usuario al terminar.
