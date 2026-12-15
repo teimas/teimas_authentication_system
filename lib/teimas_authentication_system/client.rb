@@ -150,6 +150,38 @@ module TeimasAuthenticationSystem
       end
     end
 
+    # Cambia el email del usuario de Keycloak con ese id (y su username, si era el email anterior). Para cuando la
+    # aplicación cambia el email de un usuario que ya existe en Keycloak: sin esto Keycloak conserva el antiguo, que
+    # sigue siendo el que vale para entrar y al que llegan sus correos.
+    #
+    # @param [String] user_id Id del usuario en Keycloak (uuid)
+    # @param [String] email Email nuevo
+    # @return [Hash] El usuario de Keycloak tal como se ha guardado
+    # @raise [KeycloakApiError] con http_code 409 si el email ya lo tiene otro usuario
+    def update_user_email!(user_id, email)
+      raise(TeimasAuthenticationSystemError, "Es necesario indicar el usuario y el email") if user_id.blank? || email.blank?
+
+      TeimasAuthenticationSystem::Keycloak::ManagementSystem.update_user_email!(
+        @configuration,
+        @auth_server_url,
+        @realm,
+        @client_id,
+        @client_secret,
+        user_id,
+        email
+      )
+    rescue Exception => e
+      raise e if e.is_a?(TeimasAuthenticationSystemError)
+
+      Rails.logger.error("TeimasAuthenticationSystem::Client Error al cambiar el email de #{user_id}. exception:#{e.class} (#{e.message}) #{e.backtrace.join("\n")}")
+      case e
+      when RestClient::ExceptionWithResponse
+        raise(KeycloakApiError.new("Error al cambiar el email del usuario en TeimasID", e.http_code, e.response.try(:body)))
+      else
+        raise(TeimasAuthenticationSystemError, "Error al cambiar el email del usuario en TeimasID")
+      end
+    end
+
     # Levanta el bloqueo que el brute force protector le haya puesto al usuario, y sólo ése.
     #
     # Distingue el bloqueo automático por intentos fallidos (que sí levanta) de una baja administrativa (que respeta),
