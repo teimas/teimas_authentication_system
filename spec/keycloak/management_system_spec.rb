@@ -504,6 +504,14 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
       expect(remove).to eq(%w[entra-id saml])
     end
 
+    it "skips an identity without a provider alias" do
+      allow(described_class).to receive(:find_federated_identities).and_return([{ "userId" => "a" }])
+
+      expect(described_class).not_to receive(:delete_federated_identity!)
+
+      expect(remove).to eq([])
+    end
+
     it "deletes nothing when the user has no federated identities" do
       allow(described_class).to receive(:find_federated_identities).and_return([])
 
@@ -551,6 +559,23 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
       allow(RestClient).to receive(:get) { |_url, _headers, &block| block.call(response(code: 404), nil, nil) }
 
       expect(described_class.find_federated_identities(auth_server_url, realm, service, user_id)).to be_nil
+    end
+
+    it "propagates a Keycloak error other than 404 when reading the links" do
+      forbidden = instance_double(RestClient::Response, code: 403)
+      allow(forbidden).to receive(:return!).and_raise(RestClient::Forbidden)
+      allow(RestClient).to receive(:get) { |_url, _headers, &block| block.call(forbidden, nil, nil) }
+
+      expect { described_class.find_federated_identities(auth_server_url, realm, service, user_id) }
+        .to raise_error(RestClient::Forbidden)
+    end
+
+    it "treats a link that is already gone as removed" do
+      expect(RestClient).to receive(:delete).with("#{base_url}/saml", anything) do |_url, _headers, &block|
+        block.call(instance_double(RestClient::Response, code: 404), nil, nil)
+      end
+
+      expect(described_class.delete_federated_identity!(auth_server_url, realm, service, user_id, "saml")).to be(true)
     end
 
     it "deletes one link by provider alias, escaping it" do

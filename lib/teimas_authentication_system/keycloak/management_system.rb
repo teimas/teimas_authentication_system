@@ -1,6 +1,7 @@
 module TeimasAuthenticationSystem::Keycloak::ManagementSystem
   require "teimas_authentication_system/keycloak/base"
   require "teimas_authentication_system/exceptions"
+  require "erb"
 
   include TeimasAuthenticationSystem::Keycloak::Base
 
@@ -171,8 +172,10 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     ClientService.execute(configuration, client_id, client_secret) do |service|
       identities = find_federated_identities(auth_server_url, realm, service, user_id) || []
 
-      identities.map do |identity|
+      identities.filter_map do |identity|
         provider = identity["identityProvider"]
+        next if provider.blank?
+
         delete_federated_identity!(auth_server_url, realm, service, user_id, provider)
         provider
       end
@@ -215,13 +218,14 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     end
   end
 
+  # Un 404 es que el enlace ya no existe (otra llamada u otro administrador lo quitó), que es lo que se busca.
   def self.delete_federated_identity!(auth_server_url, realm, service, user_id, provider)
     headers = KEYCLOAK_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
     url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) +
           "users/#{user_id}/federated-identity/#{ERB::Util.url_encode(provider)}"
 
     RestClient.delete(url, headers) do |response, request, result|
-      response.return!
+      response.return! unless response.code == 404
       true
     end
   end
