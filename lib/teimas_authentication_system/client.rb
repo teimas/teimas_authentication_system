@@ -213,8 +213,6 @@ module TeimasAuthenticationSystem
     end
 
     # Quita los enlaces federados (identity providers) del usuario de Keycloak con ese id, sin borrarlo ni deshabilitarlo.
-    # Pensado para cuando el usuario deja de poder entrar en la aplicación: evita que el IdP siga entrando por el usuario
-    # enlazado si cambia el correo de la identidad.
     #
     # @param [String] user_id Id del usuario en Keycloak (uuid)
     # @return [Array<String>] Los alias de los identity providers desenlazados
@@ -229,16 +227,8 @@ module TeimasAuthenticationSystem
         @client_secret,
         user_id
       )
-    rescue Exception => e
-      raise e if e.is_a?(TeimasAuthenticationSystemError)
-
-      Rails.logger.error("TeimasAuthenticationSystem::Client Error al quitar los enlaces federados de #{user_id}. exception:#{e.class} (#{e.message}) #{e.backtrace.join("\n")}")
-      case e
-      when RestClient::ExceptionWithResponse
-        raise(KeycloakApiError.new("Error al quitar los enlaces federados del usuario en TeimasID", e.http_code, e.response.try(:body)))
-      else
-        raise(TeimasAuthenticationSystemError, "Error al quitar los enlaces federados del usuario en TeimasID")
-      end
+    rescue RestClient::ExceptionWithResponse => e
+      raise(KeycloakApiError.new("Error al quitar los enlaces federados del usuario en TeimasID", e.http_code, e.response.try(:body)))
     end
 
     # Loggea al usuario en keycloak y guarda en el cliente

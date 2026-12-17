@@ -89,7 +89,6 @@ RSpec.describe TeimasAuthenticationSystem::Client do
     end
 
     it "wraps a Keycloak error into KeycloakApiError" do
-      stub_const("Rails", double(logger: double(error: nil)))
       allow(TeimasAuthenticationSystem::Keycloak::ManagementSystem).to receive(:remove_federated_identities!)
         .and_raise(RestClient::Forbidden)
 
