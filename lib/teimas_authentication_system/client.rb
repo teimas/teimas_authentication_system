@@ -212,6 +212,25 @@ module TeimasAuthenticationSystem
       end
     end
 
+    # Quita los enlaces federados (identity providers) del usuario de Keycloak con ese id, sin borrarlo ni deshabilitarlo.
+    #
+    # @param [String] user_id Id del usuario en Keycloak (uuid)
+    # @return [Array<String>] Los alias de los identity providers desenlazados
+    def remove_federated_identities!(user_id)
+      raise(TeimasAuthenticationSystemError, "Es necesario indicar el usuario") if user_id.blank?
+
+      TeimasAuthenticationSystem::Keycloak::ManagementSystem.remove_federated_identities!(
+        @configuration,
+        @auth_server_url,
+        @realm,
+        @client_id,
+        @client_secret,
+        user_id
+      )
+    rescue RestClient::ExceptionWithResponse => e
+      raise(KeycloakApiError.new("Error al quitar los enlaces federados del usuario en TeimasID", e.http_code, e.response.try(:body)))
+    end
+
     # Loggea al usuario en keycloak y guarda en el cliente
     # @return [TeimasAuthenticationSystem::SessionInfo | nil] Devuelve la información del usuario o nil si no se ha podido realizar el login
     def login!(redirect_uri, session_code)

@@ -1,12 +1,16 @@
 module TeimasAuthenticationSystem::Keycloak::ManagementSystem
   require "teimas_authentication_system/keycloak/base"
   require "teimas_authentication_system/exceptions"
+  require "erb"
 
   include TeimasAuthenticationSystem::Keycloak::Base
 
   # Valor que Keycloak escribe en el atributo disabledReason al deshabilitar a un usuario por agotar los intentos de
   # login, cuando el realm tiene permanent lockout. Es lo único que distingue ese bloqueo de una baja administrativa.
   PERMANENT_LOCKOUT_REASON = "permanentLockout"
+
+  HTTP_NOT_FOUND = 404
+  private_constant :HTTP_NOT_FOUND
 
   # Crea el usuario en Keycloak o, si ya existe, lo añade al grupo asociado a la aplicación.
   # @param [String] :auth_server_url URL del servidor de keycloak
@@ -161,6 +165,20 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     end
   end
 
+  # Quita todos los enlaces federados (identity providers) del usuario de Keycloak con ese id. Solo borra el enlace: el
+  # usuario no se borra ni se deshabilita.
+  #
+  # @return [Array<String>] Los alias de los identity providers desenlazados; vacío si no había enlaces o el usuario no existe
+  def self.remove_federated_identities!(configuration, auth_server_url, realm, client_id, client_secret, user_id)
+    ClientService.execute(configuration, client_id, client_secret) do |service|
+      find_federated_identities(auth_server_url, realm, service, user_id).map do |identity|
+        provider = identity["identityProvider"]
+        delete_federated_identity!(auth_server_url, realm, service, user_id, provider)
+        provider
+      end
+    end
+  end
+
   private
 
   # Un bloqueo del brute force protector deja el atributo disabledReason = permanentLockout. Keycloak devuelve los
@@ -181,6 +199,32 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
       response.body.present? ? JSON.parse(response.body) : nil
     end
   end
+
+  # Los errores distintos de un 404 se propagan: un fallo de permisos no es «no hay enlaces».
+  def self.find_federated_identities(auth_server_url, realm, service, user_id)
+    headers = KEYCLOAK_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
+    url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) +
+          "users/#{user_id}/federated-identity"
+
+    RestClient.get(url, headers) do |response, request, result|
+      next [] if response.code == HTTP_NOT_FOUND
+
+      response = response.return!
+      response.body.present? ? JSON.parse(response.body) : []
+    end
+  end
+  private_class_method :find_federated_identities
+
+  def self.delete_federated_identity!(auth_server_url, realm, service, user_id, provider)
+    headers = KEYCLOAK_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
+    url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) +
+          "users/#{user_id}/federated-identity/#{ERB::Util.url_encode(provider)}"
+
+    RestClient.delete(url, headers) do |response, request, result|
+      response.return! unless response.code == HTTP_NOT_FOUND
+    end
+  end
+  private_class_method :delete_federated_identity!
 
   # Borra los intentos fallidos acumulados. Idempotente: si el usuario no tenía ninguno, Keycloak responde igualmente
   # 2xx, así que no hay nada que distinguir.

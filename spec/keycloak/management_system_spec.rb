@@ -478,4 +478,70 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
       )
     end
   end
+
+  describe ".remove_federated_identities!" do
+    let(:user_id) { "user-id" }
+    let(:url) { "https://keycloak.example.com/admin/realms/realm/users/user-id/federated-identity" }
+
+    before do
+      allow(described_class::ClientService).to receive(:execute).and_yield(service)
+    end
+
+    def remove
+      described_class.remove_federated_identities!(configuration, auth_server_url, realm, client_id, client_secret, user_id)
+    end
+
+    def stub_response(verb, url, code:, body: "")
+      response = instance_double(RestClient::Response, code: code, body: body)
+      allow(response).to receive(:return!).and_return(response)
+      allow(RestClient).to receive(verb).with(url, anything) { |_url, _headers, &block| block.call(response, nil, nil) }
+      response
+    end
+
+    it "deletes every federated identity, escaping its alias, and returns the aliases" do
+      stub_response(:get, url, code: 200, body: '[{"identityProvider":"entra-id"},{"identityProvider":"my idp"}]')
+      stub_response(:delete, "#{url}/entra-id", code: 204)
+      stub_response(:delete, "#{url}/my%20idp", code: 204)
+
+      expect(remove).to eq(["entra-id", "my idp"])
+      expect(RestClient).to have_received(:delete).with("#{url}/entra-id", anything)
+      expect(RestClient).to have_received(:delete).with("#{url}/my%20idp", anything)
+    end
+
+    it "deletes nothing when the user has no federated identities" do
+      stub_response(:get, url, code: 200, body: "[]")
+      allow(RestClient).to receive(:delete)
+
+      expect(remove).to eq([])
+      expect(RestClient).not_to have_received(:delete)
+    end
+
+    it "returns an empty list when the user does not exist in Keycloak" do
+      stub_response(:get, url, code: 404)
+      allow(RestClient).to receive(:delete)
+
+      expect(remove).to eq([])
+      expect(RestClient).not_to have_received(:delete)
+    end
+
+    it "propagates a Keycloak error other than 404 when reading the links" do
+      stub_response(:get, url, code: 403).tap { |response| allow(response).to receive(:return!).and_raise(RestClient::Forbidden) }
+
+      expect { remove }.to raise_error(RestClient::Forbidden)
+    end
+
+    it "counts a link that is already gone as removed" do
+      stub_response(:get, url, code: 200, body: '[{"identityProvider":"saml"}]')
+      stub_response(:delete, "#{url}/saml", code: 404)
+
+      expect(remove).to eq(["saml"])
+    end
+
+    it "propagates a failure while deleting a link" do
+      stub_response(:get, url, code: 200, body: '[{"identityProvider":"saml"}]')
+      stub_response(:delete, "#{url}/saml", code: 500).tap { |response| allow(response).to receive(:return!).and_raise(RestClient::InternalServerError) }
+
+      expect { remove }.to raise_error(RestClient::InternalServerError)
+    end
+  end
 end
