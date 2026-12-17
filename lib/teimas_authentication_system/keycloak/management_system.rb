@@ -161,6 +161,24 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
     end
   end
 
+  # Quita todos los enlaces federados (identity providers) del usuario de Keycloak con ese id. Solo borra el enlace: el
+  # usuario no se borra ni se deshabilita, así que conserva su historial y su acceso a otras aplicaciones, y el
+  # siguiente login desde el IdP enlazará al usuario que tenga el correo que traiga. En un realm sin IdP no hay
+  # enlaces y no se borra nada.
+  #
+  # @return [Array<String>] Los alias de los identity providers desenlazados; vacío si no había enlaces o el usuario no existe
+  def self.remove_federated_identities!(configuration, auth_server_url, realm, client_id, client_secret, user_id)
+    ClientService.execute(configuration, client_id, client_secret) do |service|
+      identities = find_federated_identities(auth_server_url, realm, service, user_id) || []
+
+      identities.map do |identity|
+        provider = identity["identityProvider"]
+        delete_federated_identity!(auth_server_url, realm, service, user_id, provider)
+        provider
+      end
+    end
+  end
+
   private
 
   # Un bloqueo del brute force protector deja el atributo disabledReason = permanentLockout. Keycloak devuelve los
@@ -179,6 +197,32 @@ module TeimasAuthenticationSystem::Keycloak::ManagementSystem
 
       response = response.return!
       response.body.present? ? JSON.parse(response.body) : nil
+    end
+  end
+
+  # Enlaces federados del usuario. Devuelve nil si el usuario no existe; el resto de errores se propagan, porque un
+  # fallo de permisos no puede confundirse con "no hay nada que desenlazar".
+  def self.find_federated_identities(auth_server_url, realm, service, user_id)
+    headers = KEYCLOAK_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
+    url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) +
+          "users/#{user_id}/federated-identity"
+
+    RestClient.get(url, headers) do |response, request, result|
+      next nil if response.code == 404
+
+      response = response.return!
+      response.body.present? ? JSON.parse(response.body) : []
+    end
+  end
+
+  def self.delete_federated_identity!(auth_server_url, realm, service, user_id, provider)
+    headers = KEYCLOAK_COMMON_HEADERS.merge({'Authorization' => "Bearer #{service.access_token}"})
+    url = TeimasAuthenticationSystem::Keycloak::Base.admin_base_url(auth_server_url, realm) +
+          "users/#{user_id}/federated-identity/#{ERB::Util.url_encode(provider)}"
+
+    RestClient.delete(url, headers) do |response, request, result|
+      response.return!
+      true
     end
   end
 

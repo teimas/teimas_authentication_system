@@ -478,4 +478,87 @@ RSpec.describe TeimasAuthenticationSystem::Keycloak::ManagementSystem do
       )
     end
   end
+
+  describe ".remove_federated_identities!" do
+    let(:user_id) { "user-id" }
+
+    before do
+      allow(described_class::ClientService).to receive(:execute).and_yield(service)
+    end
+
+    def remove
+      described_class.remove_federated_identities!(configuration, auth_server_url, realm, client_id, client_secret, user_id)
+    end
+
+    it "deletes every federated identity and returns their aliases" do
+      allow(described_class).to receive(:find_federated_identities).with(
+        auth_server_url, realm, service, user_id
+      ).and_return([
+        { "identityProvider" => "entra-id", "userId" => "a", "userName" => "a@example.com" },
+        { "identityProvider" => "saml", "userId" => "b", "userName" => "b@example.com" }
+      ])
+
+      expect(described_class).to receive(:delete_federated_identity!).with(auth_server_url, realm, service, user_id, "entra-id")
+      expect(described_class).to receive(:delete_federated_identity!).with(auth_server_url, realm, service, user_id, "saml")
+
+      expect(remove).to eq(%w[entra-id saml])
+    end
+
+    it "deletes nothing when the user has no federated identities" do
+      allow(described_class).to receive(:find_federated_identities).and_return([])
+
+      expect(described_class).not_to receive(:delete_federated_identity!)
+
+      expect(remove).to eq([])
+    end
+
+    it "returns an empty list when the user does not exist in Keycloak" do
+      allow(described_class).to receive(:find_federated_identities).and_return(nil)
+
+      expect(described_class).not_to receive(:delete_federated_identity!)
+
+      expect(remove).to eq([])
+    end
+
+    it "propagates a failure while deleting a link" do
+      allow(described_class).to receive(:find_federated_identities).and_return([{ "identityProvider" => "saml" }])
+      allow(described_class).to receive(:delete_federated_identity!).and_raise(RestClient::Forbidden)
+
+      expect { remove }.to raise_error(RestClient::Forbidden)
+    end
+  end
+
+  describe ".find_federated_identities and .delete_federated_identity!" do
+    let(:user_id) { "user-id" }
+    let(:base_url) { "https://keycloak.example.com/admin/realms/realm/users/user-id/federated-identity" }
+
+    def response(code:, body: "")
+      instance_double(RestClient::Response, code: code, body: body).tap do |double|
+        allow(double).to receive(:return!).and_return(double)
+      end
+    end
+
+    it "reads the links of the user and parses them" do
+      allow(RestClient).to receive(:get).with(base_url, anything) do |_url, _headers, &block|
+        block.call(response(code: 200, body: '[{"identityProvider":"saml"}]'), nil, nil)
+      end
+
+      expect(described_class.find_federated_identities(auth_server_url, realm, service, user_id))
+        .to eq([{ "identityProvider" => "saml" }])
+    end
+
+    it "returns nil when Keycloak answers 404" do
+      allow(RestClient).to receive(:get) { |_url, _headers, &block| block.call(response(code: 404), nil, nil) }
+
+      expect(described_class.find_federated_identities(auth_server_url, realm, service, user_id)).to be_nil
+    end
+
+    it "deletes one link by provider alias, escaping it" do
+      expect(RestClient).to receive(:delete).with("#{base_url}/my%20idp", anything) do |_url, _headers, &block|
+        block.call(response(code: 204), nil, nil)
+      end
+
+      expect(described_class.delete_federated_identity!(auth_server_url, realm, service, user_id, "my idp")).to be(true)
+    end
+  end
 end

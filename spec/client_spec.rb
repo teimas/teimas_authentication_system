@@ -68,4 +68,33 @@ RSpec.describe TeimasAuthenticationSystem::Client do
       expect { create_or_update_user! }.to raise_error(ambiguous_error)
     end
   end
+
+  describe "#remove_federated_identities!" do
+    let(:client) do
+      described_class.allocate.tap do |instance|
+        instance.instance_variable_set(:@configuration, :configuration)
+        instance.instance_variable_set(:@auth_server_url, "https://keycloak.example.com")
+        instance.instance_variable_set(:@realm, "realm")
+        instance.instance_variable_set(:@client_id, "client-id")
+        instance.instance_variable_set(:@client_secret, "client-secret")
+      end
+    end
+
+    it "delegates to the management system with its own configuration" do
+      expect(TeimasAuthenticationSystem::Keycloak::ManagementSystem).to receive(:remove_federated_identities!).with(
+        :configuration, "https://keycloak.example.com", "realm", "client-id", "client-secret", "user-id"
+      ).and_return(%w[saml])
+
+      expect(client.remove_federated_identities!("user-id")).to eq(%w[saml])
+    end
+
+    it "wraps a Keycloak error into KeycloakApiError" do
+      stub_const("Rails", double(logger: double(error: nil)))
+      allow(TeimasAuthenticationSystem::Keycloak::ManagementSystem).to receive(:remove_federated_identities!)
+        .and_raise(RestClient::Forbidden)
+
+      expect { client.remove_federated_identities!("user-id") }
+        .to raise_error(TeimasAuthenticationSystem::KeycloakApiError)
+    end
+  end
 end
